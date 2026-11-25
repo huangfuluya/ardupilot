@@ -279,6 +279,14 @@ void GCS_MAVLINK::handle_param_set(const mavlink_message_t &msg)
         return;
     }
 
+    if (!AP_Param::is_lock_whitelisted(vp)) {
+        // parameter lock: deny writes to non-whitelisted parameters
+        gcs().send_text(MAV_SEVERITY_WARNING, "Param write denied (%s)", key);
+        // send the current value
+        send_parameter_value(key, var_type, vp->cast_to_float(var_type));
+        return;
+    }
+
     float old_value = vp->cast_to_float(var_type);
 
     if (parameter_flags & AP_PARAM_FLAG_INTERNAL_USE_ONLY) {
@@ -400,6 +408,11 @@ void GCS_MAVLINK::param_io_timer(void)
         if (vp == nullptr) {
             return;
         }
+    }
+
+    if (!AP_Param::is_lock_whitelisted(vp)) {
+        // parameter lock: the parameter does not exist for this client
+        return;
     }
 
     reply.chan = req.chan;

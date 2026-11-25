@@ -566,6 +566,33 @@ public:
     // check if a given frame type should be included
     static bool check_frame_type(uint16_t flags);
 
+    // parameter lock: when active only the parameters of the registered
+    // group are visible to parameter enumeration (GCS list, logging,
+    // MAVFTP @PARAM, OSD menus) and to direct GCS parameter reads/writes.
+    // Internal library lookups via AP_Param::find() are not affected.
+    // group_info is the var_info of the lock group; it must be registered
+    // in the top level var_info table as a flat (non-nested) group.
+    // Call after parameters are loaded at startup.
+    static void set_param_lock(const struct GroupInfo *group_info, bool locked);
+
+    // true if the parameter lock is active
+    static bool param_lock_active(void) { return _param_lock_active; }
+
+    // true if the given parameter is visible under the current lock
+    // state. Always true when the lock is not active.
+    static bool is_lock_whitelisted(const AP_Param *vp);
+
+private:
+    // return the first leaf of the parameter lock group, positioning
+    // token for correct resumption by next()/next_group()
+    static AP_Param *lock_group_first_leaf(ParamToken *token, enum ap_var_type *ptype, float *default_val);
+
+    static bool _param_lock_active;
+    static uint16_t _param_lock_vindex; // index of lock group in _var_info[]
+    static const struct GroupInfo *_param_lock_group;
+
+public:
+
 #if AP_PARAM_KEY_DUMP
     /// print the value of all variables
     static void         show_all(AP_HAL::BetterStream *port, bool showKeyValues=false);

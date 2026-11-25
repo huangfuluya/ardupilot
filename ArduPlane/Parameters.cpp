@@ -1000,6 +1000,10 @@ const AP_Param::Info Plane::var_info[] = {
     // @Path: mode_takeoff.cpp
     GOBJECT(mode_takeoff, "TKOFF_", ModeTakeoff),
 
+    // @Group: PARL_
+    // @Path: ../libraries/AP_ParamLock/AP_ParamLock.cpp
+    GOBJECT(paramlock, "PARL_", AP_ParamLock),
+
     // @Group:
     // @Path: ../libraries/AP_Vehicle/AP_Vehicle.cpp
     PARAM_VEHICLE_INFO,
@@ -1562,6 +1566,10 @@ void Plane::load_parameters(void)
     aparm.roll_limit.convert_centi_parameter(AP_PARAM_INT16);
 
     landing.convert_parameters();
+
+    // evaluate the parameter password lock. Must be called after all
+    // parameter loading and conversion is complete
+    paramlock.init();
 
     hal.console->printf("load_all took %uus\n", (unsigned)(micros() - before));
 }

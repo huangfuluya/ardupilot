@@ -76,6 +76,8 @@
 
 #include <AP_Rally/AP_Rally.h>
 
+#include <AP_ParamLock/AP_ParamLock.h> // parameter password lock
+
 #include <AP_OpticalFlow/AP_OpticalFlow.h>     // Optical Flow library
 #include <AP_Parachute/AP_Parachute.h>
 #include <AP_ADSB/AP_ADSB.h>
@@ -186,6 +188,9 @@ private:
     // Global parameters are all contained within the 'g' and 'g2' classes.
     Parameters g;
     ParametersG2 g2;
+
+    // parameter password lock (PARL_C1..C6)
+    AP_ParamLock paramlock;
 
     // mapping between input channels
     RCMapper rcmap;

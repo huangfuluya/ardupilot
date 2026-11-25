@@ -161,6 +161,11 @@ void AP_Param::eeprom_write_check(const void *ptr, uint16_t ofs, uint8_t size)
 
 bool AP_Param::_hide_disabled_groups = true;
 
+// parameter lock state
+bool AP_Param::_param_lock_active;
+uint16_t AP_Param::_param_lock_vindex;
+const AP_Param::GroupInfo *AP_Param::_param_lock_group;
+
 // write a sentinal value at the given offset
 void AP_Param::write_sentinal(uint16_t ofs)
 {
@@ -227,6 +232,91 @@ bool AP_Param::check_frame_type(uint16_t flags)
         return true;
     }
     return (frame_flags & _frame_type_flags) != 0;
+}
+
+/*
+  install the parameter lock. The group must appear as a top level
+  entry in the vehicle var_info table and must be a flat group (no
+  nested groups). See AP_ParamLock for the intended use.
+ */
+void AP_Param::set_param_lock(const struct GroupInfo *group_info, bool locked)
+{
+    _param_lock_active = false;
+    _param_lock_group = nullptr;
+
+    // locate the top level var_info entry for the lock group
+    for (uint16_t i=0; i<_num_vars; i++) {
+        const auto &info = var_info(i);
+        if (info.type != AP_PARAM_GROUP) {
+            continue;
+        }
+        if (get_group_info(info) != group_info) {
+            continue;
+        }
+        _param_lock_vindex = i;
+        _param_lock_group = group_info;
+        _param_lock_active = locked;
+        invalidate_count();
+        return;
+    }
+    // registration failed. Fail-safe to unlocked so parameter access
+    // is never lost due to a code error
+}
+
+/*
+  return true if the given parameter is visible under the current lock
+  state
+ */
+bool AP_Param::is_lock_whitelisted(const AP_Param *vp)
+{
+    if (!_param_lock_active) {
+        return true;
+    }
+    if (_param_lock_group == nullptr) {
+        return false;
+    }
+    ptrdiff_t base;
+    if (!get_base(var_info(_param_lock_vindex), base)) {
+        return false;
+    }
+    for (uint8_t i=0; _param_lock_group[i].type != AP_PARAM_NONE; i++) {
+        if ((AP_Param *)(base + _param_lock_group[i].offset) == vp) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+  return the first leaf of the parameter lock group, positioning token
+  for correct resumption by next()/next_group()
+ */
+AP_Param *AP_Param::lock_group_first_leaf(ParamToken *token, enum ap_var_type *ptype, float *default_val)
+{
+    ptrdiff_t base;
+    if (!get_base(var_info(_param_lock_vindex), base)) {
+        return nullptr;
+    }
+    for (uint8_t i=0; _param_lock_group[i].type != AP_PARAM_NONE; i++) {
+        if (_param_lock_group[i].type == AP_PARAM_GROUP) {
+            // nested groups in the lock group are not supported
+            return nullptr;
+        }
+        token->key = _param_lock_vindex;
+        token->group_element = group_id(_param_lock_group, 0, i, 0);
+        token->idx = 0;
+        AP_Param *ret = (AP_Param *)(base + _param_lock_group[i].offset);
+        if (ptype != nullptr) {
+            *ptype = (enum ap_var_type)_param_lock_group[i].type;
+        }
+#if AP_PARAM_DEFAULTS_ENABLED
+        if (default_val != nullptr) {
+            *default_val = get_default_value(ret, _param_lock_group[i]);
+        }
+#endif
+        return ret;
+    }
+    return nullptr;
 }
 
 // validate a group info table
@@ -1716,6 +1806,10 @@ AP_Param *AP_Param::first(ParamToken *token, enum ap_var_type *ptype, float *def
     if (_num_vars == 0) {
         return nullptr;
     }
+    if (_param_lock_active) {
+        // enumeration is restricted to the lock group while locked
+        return lock_group_first_leaf(token, ptype, default_val);
+    }
     ptrdiff_t base;
     if (!get_base(var_info(0), base)) {
         // should be impossible, first var needs to be non-pointer
@@ -1867,6 +1961,10 @@ AP_Param *AP_Param::next(ParamToken *token, enum ap_var_type *ptype, bool skip_d
     for (; i<_num_vars; i++) {
         const auto &info = var_info(i);
         if (!check_frame_type(info.flags)) {
+            continue;
+        }
+        if (_param_lock_active && i != _param_lock_vindex) {
+            // parameter lock: skip everything except the lock group
             continue;
         }
         type = (enum ap_var_type)info.type;
